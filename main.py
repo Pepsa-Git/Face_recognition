@@ -5,6 +5,7 @@ import numpy as np
 
 from src.io_utils import VideoLoader
 from src.video_stitcher import VideoStitcher
+from src.annotation import FaceAnnotator
 
 
 def read_all_frames(loader: VideoLoader) -> np.ndarray:
@@ -57,6 +58,12 @@ def stitch_command(video1_path: str, video2_path: str, output_path: str) -> None
         written = stitcher.stitch_horizontal(frames_left, frames_right)
         print(f"Videos stitched successfully and saved into: {output_path}")
 
+def annotate_command(video_dir: str, output_path: str, num_samples: int = 10) -> None:
+    """Annotate faces from random frames in a video directory"""
+    annotator = FaceAnnotator(video_dir=video_dir, output_txt=output_path, num_samples=num_samples)
+    annotator.annotate()
+    print(f"Annotation saved into: {output_path}")
+
 def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="mode", required=True, help="mode")
@@ -67,7 +74,16 @@ def main():
     stitch_parser = subparsers.add_parser("stitch", help="Stitch two video files")
     stitch_parser.add_argument("-v1", "--video1", type=str, required=True, help="video path1")
     stitch_parser.add_argument("-v2", "--video2", type=str, required=True, help="video path2")
-    stitch_parser.add_argument("-o", "--output", default="recordings/output/stitched.mp4", help="output path")
+    stitch_parser.add_argument("-o", "--output",
+                               default="recordings/output/stitched.mp4", help="output path")
+
+    annotate_parser = subparsers.add_parser("annotate",
+                                            help="Annotate faces from random frames in a video directory")
+    annotate_parser.add_argument("-d", "--dir", type=str, required=True, help="Directory with videos")
+    annotate_parser.add_argument("-o", "--output", type=str,
+                                 default="data/annotations.txt", help="output txt path")
+    annotate_parser.add_argument("-n", "--num_samples", type=int, default=10,
+                                 help="number of videos to annotate")
 
     args = parser.parse_args()
 
@@ -76,6 +92,8 @@ def main():
             read_command(args.video)
         elif args.mode == "stitch":
             stitch_command(args.video1, args.video2, args.output)
+        elif args.mode == "annotate":
+            annotate_command(args.dir, args.output, args.num_samples)
 
     except (ValueError, RuntimeError) as e:
         print(f"Error: {e}")
