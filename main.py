@@ -1,35 +1,83 @@
 import argparse
 
-from src.io_utils import VideoLoader
+import cv2
+import numpy as np
 
+from src.io_utils import VideoLoader
+from src.video_stitcher import VideoStitcher
+
+
+def read_all_frames(loader: VideoLoader) -> np.ndarray:
+    frames = []
+    while True:
+        frame = loader.read_frame()
+        if frame is None:
+            break
+        frames.append(frame)
+    return np.array(frames)
+
+def read_command(video_path: str) -> None:
+    """Video reading function from command line"""
+    with VideoLoader(video_path) as loader:
+        print("Video captured")
+        print(f"Image height: {loader.height}, Image width: {loader.width}, "
+              f"FPS: {loader.fps}, total frames: {loader.n_frames}.\n")
+
+        frame_count = 0
+        while True:
+            frame = loader.read_frame()
+            if frame is None:
+                break
+
+            frame_count += 1
+
+            cv2.imshow("Frame", frame)
+            if cv2.waitKey(25) & 0xFF == ord('q'):
+                break
+
+        cv2.destroyAllWindows()
+        print(f"Video processed, frame count: {frame_count}")
+
+def stitch_command(video1_path: str, video2_path: str, output_path: str) -> None:
+    """Stitch two video files"""
+    with VideoLoader(video1_path) as loader1, VideoLoader(video2_path) as loader2:
+        print(f"Video 1: picture size - {loader1.width}x{loader1.height},"
+              f"FPS: {loader1.fps}, total frames: {loader1.n_frames}.")
+        print(f"Video 2: picture size - {loader2.width}x{loader2.height},"
+              f"FPS: {loader2.fps}, total frames: {loader2.n_frames}.")
+
+        frames_left = read_all_frames(loader1)
+        frames_right = read_all_frames(loader2)
+
+        left_size = (loader1.width, loader1.height)
+        right_size = (loader2.width, loader2.height)
+        target_fps = loader1.fps
+
+    with VideoStitcher(output_path=output_path, fps=target_fps, left_size=left_size, right_size=right_size) as stitcher:
+        written = stitcher.stitch_horizontal(frames_left, frames_right)
+        print(f"Videos stitched successfully and saved into: {output_path}")
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("-v", "--video",
-                        type=str,
-                        required=True,
-                        help="path to image"
-                        )
+    subparsers = parser.add_subparsers(dest="mode", required=True, help="mode")
+
+    read_parser = subparsers.add_parser("read", help="Read video file, get statistics")
+    read_parser.add_argument("-v", "--video", type=str, required=True, help="video path")
+
+    stitch_parser = subparsers.add_parser("stitch", help="Stitch two video files")
+    stitch_parser.add_argument("-v1", "--video1", type=str, required=True, help="video path1")
+    stitch_parser.add_argument("-v2", "--video2", type=str, required=True, help="video path2")
+    stitch_parser.add_argument("-o", "--output", default="recordings/output/stitched.mp4", help="output path")
 
     args = parser.parse_args()
 
     try:
-        with VideoLoader(args.video) as loader:
-            print("Video captured")
-            print(f"Image height: {loader.height}, Image width: {loader.width}, "
-                  f"FPS: {loader.fps}, total frames: {loader.n_frames}.\n")
+        if args.mode == "read":
+            read_command(args.video)
+        elif args.mode == "stitch":
+            stitch_command(args.video1, args.video2, args.output)
 
-            frame_count = 0
-            while True:
-                frame = loader.read_frame()
-                if frame is None:
-                    break
-
-                frame_count += 1
-
-            print(f"Video processed, frame count: {frame_count}")
-
-    except ValueError as e:
+    except (ValueError, RuntimeError) as e:
         print(f"Error: {e}")
 
 if __name__ == "__main__":

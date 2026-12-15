@@ -6,7 +6,7 @@ from typing import Optional
 class VideoLoader:
     """Video reader
     Automatically reads frames from a video file,
-    and extracts bounding boxes.
+    and extracts bounding boxes, fps and number of frames.
 
     If file not found, a ValueError is raised.
 
