@@ -7,6 +7,7 @@ from pathlib import Path
 from src.io_utils import VideoLoader
 from src.video_stitcher import VideoStitcher
 from src.annotation import FaceAnnotator
+from  src.feature_extraction import FeatureExtractor
 
 
 def read_all_frames(loader: VideoLoader) -> np.ndarray:
@@ -70,6 +71,12 @@ def save_foto_command(video_dir: str, output_path: str, frame_idx: int) -> None:
         save_path = loader.save_frame(frame_idx=frame_idx, output_path=output_path)
         print(f"Frame {frame_idx} saved into: {save_path}")
 
+def extract_command(input_dir: str, annotations_path: str,
+                    output_dir: str, method: str = 'hog') -> None:
+    extractor = FeatureExtractor(method=method)
+    extractor.process_dir(input_dir=input_dir, annotations_path=annotations_path, output_dir=output_dir)
+    print(f"Feature extraction saved into: {output_dir}")
+
 def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="mode", required=True, help="mode")
@@ -97,6 +104,15 @@ def main():
                                   default=None, help="output path")
     save_foto_parser.add_argument("-f", "--frame", type=int, required=True, help="Index of frame to save")
 
+    extract_parser = subparsers.add_parser("extract",
+                                           help="Extract averaged descriptors per ID from the directory")
+    extract_parser.add_argument("-d", "--dir", type=str, required=True, help="Directory with images")
+    extract_parser.add_argument("-a", "--annotations", type=str, required=True,
+                                help="Path to annotations file")
+    extract_parser.add_argument("-o", "--output",
+                               default="data/train_data/descriptors", help="output path for txt files")
+    extract_parser.add_argument("-m", "--method", type=str, default="hog", help="Feature extraction method")
+
     args = parser.parse_args()
 
     try:
@@ -114,6 +130,8 @@ def main():
                 output_path = args.output
 
             save_foto_command(args.video, output_path, args.frame)
+        elif args.mode == "extract":
+            extract_command(args.dir, args.annotations, args.output, args.method)
 
     except (ValueError, RuntimeError) as e:
         print(f"Error: {e}")

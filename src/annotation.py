@@ -4,6 +4,15 @@ import os
 from pathlib import Path
 
 class FaceAnnotator:
+    """Annotator for face recognition
+
+    A tool for manual bounding-box annotation, in random video frames.
+
+    Parameters:
+        self._video_dir: Directory with all the video frames.
+        self._output_txt: Text file for saving annotated video frames.
+        self._num_samples: Number of frames to annotate.
+    """
     def __init__(self, video_dir: str, output_txt: str, num_samples: int = 10):
         self._video_dir = Path(video_dir)
         self._output_txt = output_txt
