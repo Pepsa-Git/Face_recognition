@@ -1,3 +1,5 @@
+import os
+
 import cv2
 import numpy as np
 from typing import Optional
@@ -31,8 +33,36 @@ class VideoLoader:
         self.height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     def read_frame(self) -> Optional[np.ndarray]:
+        """Reads the next frame from the video stream
+        Returns:
+            Decoded video frame as numpy array (BGR).
+        """
         ret, frame = self.cap.read()
         return frame if ret else None
+
+    def get_frame(self, frame_idx: int) -> Optional[np.ndarray]:
+        """Get the frame from the video file by index"""
+        if frame_idx < 0 or frame_idx >= self.n_frames:
+            raise IndexError('Index out of range')
+
+        self.cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        return self.read_frame()
+
+    def save_frame(self, frame_idx: int, output_path: str) -> str:
+        """Save the frame from the video file by index"""
+        frame = self.get_frame(frame_idx)
+        if frame is None:
+            raise IndexError('Index out of range')
+
+        if not output_path.lower().endswith(('.jpg', '.jpeg', 'png')):
+            output_path += '.png'
+
+        output_dir = os.path.dirname(output_path)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+
+        cv2.imwrite(output_path, frame)
+        return output_path
 
     def release(self) -> None:
         if self.cap.isOpened():

@@ -2,6 +2,7 @@ import argparse
 
 import cv2
 import numpy as np
+from pathlib import Path
 
 from src.io_utils import VideoLoader
 from src.video_stitcher import VideoStitcher
@@ -64,6 +65,11 @@ def annotate_command(video_dir: str, output_path: str, num_samples: int = 10) ->
     annotator.annotate()
     print(f"Annotation saved into: {output_path}")
 
+def save_foto_command(video_dir: str, output_path: str, frame_idx: int) -> None:
+    with VideoLoader(video_dir) as loader:
+        save_path = loader.save_frame(frame_idx=frame_idx, output_path=output_path)
+        print(f"Frame {frame_idx} saved into: {save_path}")
+
 def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="mode", required=True, help="mode")
@@ -85,6 +91,12 @@ def main():
     annotate_parser.add_argument("-n", "--num_samples", type=int, default=10,
                                  help="number of videos to annotate")
 
+    save_foto_parser = subparsers.add_parser("save_foto", help="Saves foto from video frame by index")
+    save_foto_parser.add_argument("-v", "--video", type=str, required=True, help="video path")
+    save_foto_parser.add_argument("-o", "--output", type=str,
+                                  default=None, help="output path")
+    save_foto_parser.add_argument("-f", "--frame", type=int, required=True, help="Index of frame to save")
+
     args = parser.parse_args()
 
     try:
@@ -94,6 +106,14 @@ def main():
             stitch_command(args.video1, args.video2, args.output)
         elif args.mode == "annotate":
             annotate_command(args.dir, args.output, args.num_samples)
+        elif args.mode == "save_foto":
+            if args.output is None:
+                video_name = Path(args.video).stem
+                output_path = f"data/train_data/{video_name}_frame_{args.frame}.png"
+            else:
+                output_path = args.output
+
+            save_foto_command(args.video, output_path, args.frame)
 
     except (ValueError, RuntimeError) as e:
         print(f"Error: {e}")
