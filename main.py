@@ -1,14 +1,18 @@
 import argparse
-
 import cv2
 import numpy as np
-from pathlib import Path
+import time
 
+from pathlib import Path
 from src.io_utils import VideoLoader
 from src.video_stitcher import VideoStitcher
 from src.annotation import FaceAnnotator
-from  src.feature_extraction import FeatureExtractor
+from src.feature_extraction import FeatureExtractor
+from src.face_detecting import BaseFaceDetector, CascadeFaceDetector, DlibFaceDetector
+from src.face_tracking import DetectionBasedTracker
 
+
+DEFAULT_OPENCV_ETC = Path("C:/opencv-custom/etc")
 
 def read_all_frames(loader: VideoLoader) -> np.ndarray:
     frames = []
@@ -77,6 +81,105 @@ def extract_command(input_dir: str, annotations_path: str,
     extractor.process_dir(input_dir=input_dir, annotations_path=annotations_path, output_dir=output_dir)
     print(f"Feature extraction saved into: {output_dir}")
 
+def _build_detector(detector_type: str, cascade_path: str | None) -> BaseFaceDetector:
+    """Build a face detector based on detector type"""
+    det = detector_type.lower()
+    if det == "haar":
+        path = cascade_path or (DEFAULT_OPENCV_ETC / "haarcascades" / "haarcascade_frontalface_alt2.xml")
+        return CascadeFaceDetector(
+            cascade_path=path,
+            scale_factor=1.08,
+            min_neighbors=3,
+            min_size=(40, 40),
+            use_equalize=True,
+        )
+    elif det == "lbp":
+        path = cascade_path or (DEFAULT_OPENCV_ETC / "lbpcascades" / "lbpcascade_frontalface_improved.xml")
+        return CascadeFaceDetector(
+            cascade_path=cascade_path,
+            scale_factor=1.08,
+            min_neighbors=3,
+            min_size=(40, 40),
+            use_equalize=True,
+        )
+    elif det == "dlib":
+        return DlibFaceDetector(upsample_num_times=1, use_equalize=True)
+    else:
+        raise ValueError(f"Unknown detector type: {detector_type}")
+
+def track_command(
+        video_path: str,
+        detector_type: str = 'haar',
+        cascade_path: str | None = None,
+        tracker_type: str = 'kcf',
+        detect_interval: int = 10,
+        output_path: str | None = None,
+) -> None:
+    """Detect and track faces from a video file, using DetectionBasedTracker"""
+    detector = _build_detector(detector_type=detector_type, cascade_path=cascade_path)
+    tracker = DetectionBasedTracker(
+        detector=detector,
+        tracker_type=tracker_type,
+        detect_interval=detect_interval,
+        detect_scale=0.5
+    )
+
+    with VideoLoader(video_path) as loader:
+        writer = None
+        if output_path:
+            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+            fps_in = loader.fps if loader.fps > 0 else 30.0
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            writer = cv2.VideoWriter(output_path, fourcc, fps_in, (loader.width, loader.height))
+
+        prev_time = time.perf_counter()
+
+        try:
+            while True:
+                frame = loader.read_frame()
+                if frame is None:
+                    break
+
+                tracked_faces = tracker.update(frame)
+
+                curr_time = time.perf_counter()
+                fps = 1.0 / max(curr_time - prev_time, 1e-6)
+                prev_time = curr_time
+
+                if tracked_faces:
+                    for face_id, (x, y, w, h) in tracked_faces.items():
+                        cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 0, 0), 2)
+                        cv2.putText(
+                            frame,
+                            f"ID: {face_id}",
+                            (x, max(20, y - 10)),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.6,
+                            (0, 0, 255),
+                            2
+                        )
+                    label = (f"{detector_type.upper()}+{tracker_type.upper()} "
+                             f"| Faces: {len(tracked_faces)} | FPS: {fps:.1f}")
+                else:
+                    label = f"Searching... | FPS: {fps:.1f}"
+
+                cv2.putText(frame, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+
+                if writer:
+                    writer.write(frame)
+
+                cv2.imshow("Face tracking", frame)
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
+
+        finally:
+            if writer:
+                writer.release()
+            cv2.destroyAllWindows()
+
+    if output_path:
+        print(f"Tracking saved into: {output_path}")
+
 def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="mode", required=True, help="mode")
@@ -113,6 +216,20 @@ def main():
                                default="data/train_data/descriptors", help="output path for txt files")
     extract_parser.add_argument("-m", "--method", type=str, default="hog", help="Feature extraction method")
 
+    track_parser = subparsers.add_parser("track", help="Track faces on the video or webcam")
+    track_parser.add_argument("-v", "--video", type=str, default="0",
+                              help="Video path or camera id (default: 0)")
+    track_parser.add_argument("-d", "--detector", type=str, choices=["haar", "lbp", "dlib"],
+                              default="haar", help="Detector type (default: haar)")
+    track_parser.add_argument("-c", "--cascade", type=str,
+                               default=None, help="Path to cascade model (required for lbp)")
+    track_parser.add_argument("-t", "--tracker", type=str, choices=["kcf", "csrt", "tld", "mosse"],
+                              default="kcf", help="Tracker type (default: kcf)")
+    track_parser.add_argument("-i", "--interval", type=int, default=20,
+                              help="Interval between frames for detection")
+    track_parser.add_argument("-o", "--output", type=str, default=None,
+                              help="Output video path (optional)")
+
     args = parser.parse_args()
 
     try:
@@ -132,6 +249,8 @@ def main():
             save_foto_command(args.video, output_path, args.frame)
         elif args.mode == "extract":
             extract_command(args.dir, args.annotations, args.output, args.method)
+        elif args.mode == "track":
+            track_command(args.video, args.detector, args.cascade, args.tracker, args.interval, args.output)
 
     except (ValueError, RuntimeError) as e:
         print(f"Error: {e}")

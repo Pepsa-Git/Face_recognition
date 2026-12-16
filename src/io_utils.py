@@ -20,8 +20,9 @@ class VideoLoader:
         width (int): width of frames
         height (int): height of frames
     """
-    def __init__(self, video_path: str):
+    def __init__(self, video_path: str | int):
         self.video_path = video_path
+        source = int(self.video_path) if isinstance(self.video_path, str) and video_path.isdigit() else self.video_path
         self.cap = cv2.VideoCapture(video_path)
 
         if not self.cap.isOpened():
