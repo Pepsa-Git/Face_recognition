@@ -79,7 +79,7 @@ class DetectionBasedTracker(BaseFaceTracker):
         self,
         detector: BaseFaceDetector,
         tracker_type: str = "kcf",
-        detect_interval: int = 20,
+        detect_interval: int = 10,
         detect_scale: float = 0.5,
         search_cooldown: int = 5,
         iou_threshold: float = 0.3
@@ -113,12 +113,30 @@ class DetectionBasedTracker(BaseFaceTracker):
         inv = 1.0 / self._detect_scale
         return [(int(x * inv), int(y * inv), int(w * inv), int(h * inv)) for x, y, w, h in faces]
 
+    def _is_valid_face_box(self, frame_shape: tuple, box: BBox) -> bool:
+        x, y, w, h = box
+
+        if w <= 0 or h <= 0:
+            return False
+
+        aspect = w / float(h)
+        if not (0.55 <= aspect <= 1.6):
+            return False
+
+        frame_h, frame_w = frame_shape[:2]
+        if (w * h) < 0.002 * frame_w * frame_h:
+            return False
+        return True
+
     def _sync_with_detections(self, frame: np.ndarray, detections: list[BBox]) -> dict[int, BBox]:
         new_trackers: dict[int, OpenCVFaceTracker] = {}
         new_boxes: dict[int, BBox] = {}
         matched_ids: set[int] = set()
 
         for det_box in detections:
+            if not self._is_valid_face_box(frame.shape, det_box):
+                continue
+
             best_id = None
             best_iou = self._iou_threshold
 
@@ -151,7 +169,7 @@ class DetectionBasedTracker(BaseFaceTracker):
         self._frame_count += 1
         has_active = len(self._trackers) > 0
 
-        if has_active and self._lost_frames % self._detect_interval != 0:
+        if has_active and (self._frame_count % self._detect_interval) != 0:
             active_boxes: dict[int, BBox] = {}
             failed_ids: list[int] = []
 

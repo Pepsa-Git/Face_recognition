@@ -6,6 +6,8 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from numpy.matrixlib.defmatrix import matrix
+
 
 class FeatureExtractor:
     """Feature extraction class
@@ -43,18 +45,23 @@ class FeatureExtractor:
         else:
             gray_img = face_img
 
-        resized = cv2.resize(gray_img, (128, 128))
+        resized = cv2.resize(gray_img, (128, 128), interpolation=cv2.INTER_AREA)
 
-        return self.hog.compute(resized).flatten()
+        vec = self.hog.compute(resized).flatten().astype(np.float32)
+        norm = np.linalg.norm(vec)
+
+        return vec / max(norm, 1e-6)
 
     @staticmethod
-    def crop_face(img: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
+    def crop_face(img: np.ndarray, x: int, y: int, w: int, h: int, margin: float = 0.15) -> np.ndarray:
         """Extract face from a photo by coordinates"""
         img_h, img_w = img.shape[:2]
-        x1 = max(0, x)
-        y1 = max(0, y)
-        x2 = min(img_w, x + w)
-        y2 = min(img_h, y + h)
+        mx = int(w * margin)
+        my = int(h * margin)
+        x1 = max(0, x - mx)
+        y1 = max(0, y - my)
+        x2 = min(img_w, x + w + mx)
+        y2 = min(img_h, y + h + my)
 
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"Incorrect coordinates: x={x}, y={y}, w={w}, h={h}")
@@ -136,8 +143,8 @@ class FeatureExtractor:
         out_path.mkdir(parents=True, exist_ok=True)
 
         for person_id, descriptors in grouped_descriptors.items():
-            mead_descriptors = np.mean(descriptors, axis=0)
-            self.save_descriptors(mead_descriptors, out_path / f"{person_id}_descriptors.txt")
+            matrix = np.vstack(descriptors).astype(np.float32)
+            np.savetxt(str(out_path / f"{person_id}_descriptors.txt"), matrix, fmt='%.6f')
 
     @staticmethod
     def save_descriptors(descriptors: np.ndarray, file_path: Path) -> None:

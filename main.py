@@ -4,6 +4,10 @@ import numpy as np
 import time
 
 from pathlib import Path
+
+from cv2.linemod import Detector
+
+from src.evaluation import QualityEvaluator
 from src.io_utils import VideoLoader
 from src.video_stitcher import VideoStitcher
 from src.annotation import FaceAnnotator
@@ -87,9 +91,9 @@ def extract_command(input_dir: str, annotations_path: str,
 def _build_detector(
         detector_type: str,
         cascade_path: str | None,
-        scale_factor: float = 1.08,
-        min_neighbors: int = 5,
-        min_size: tuple[int, int] = (40, 40),
+        scale_factor: float = 1.05,
+        min_neighbors: int = 7,
+        min_size: tuple[int, int] = (60, 60),
         upsample: int = 1,
         use_equalize: bool = True
 ) -> BaseFaceDetector:
@@ -327,6 +331,63 @@ def recognize_command(
         if output_path:
             print(f"Recognition saved into: {output_path}")
 
+def evaluate_command(
+    video_dir: str,
+    annotations_path: str,
+    detector_type: str = "haar",
+    cascade_path: str | None = None,
+    tracker_type: str = "kcf",
+    detect_interval: int = 10,
+    descriptors_dir: str = "data/train_data/descriptors",
+    method: str = "hog",
+    threshold: float = 12,
+    iou_threshold: float = 0.6,
+    output_path: str | None = None,
+    scale_factor: float = 1.08,
+    min_neighbors: int = 5,
+    min_size: tuple[int, int] = (40, 40),
+    upsample: int = 1,
+    use_equalize: bool = True
+) -> None:
+    """Evaluate a face recognition and tracking with the quality metrics calculation"""
+    detector = _build_detector(
+        detector_type=detector_type,
+        cascade_path=cascade_path,
+        scale_factor=scale_factor,
+        min_neighbors=min_neighbors,
+        min_size=min_size,
+        upsample=upsample,
+        use_equalize=use_equalize
+    )
+    tracker = DetectionBasedTracker(
+        detector=detector,
+        tracker_type=tracker_type,
+        detect_interval=detect_interval,
+        detect_scale=0.5,
+    )
+
+    extractor = FeatureExtractor(method=method)
+    recognizer = KNNFaceRecognizer.from_directory(
+        descriptors_dir=descriptors_dir, threshold=threshold
+    )
+
+    evaluator = QualityEvaluator(
+        iou_threshold=iou_threshold,
+        track_iou_threshold=0.3
+    )
+
+    evaluator.evaluate(
+        video_dir=video_dir,
+        annotations_path=annotations_path,
+        detector=detector,
+        tracker_type=tracker_type,
+        detect_interval=detect_interval,
+        extractor=extractor,
+        recognizer=recognizer,
+        output_json_path=output_path,
+        verbose=True
+    )
+
 def print_guide() -> None:
     """Print detailed application usage instructions."""
     guide = """
@@ -405,6 +466,7 @@ def main():
                                   default=None, help="output path")
     save_photo_parser.add_argument("-f", "--frame", type=int, required=True, help="Index of frame to save")
 
+    # Extract descriptors from the photos
     extract_parser = subparsers.add_parser("extract",
                                            help="Extract averaged descriptors per ID from the directory")
     extract_parser.add_argument("-d", "--dir", type=str, required=True, help="Directory with images")
@@ -416,17 +478,43 @@ def main():
 
     # Trackin faces on the video command
     track_parser = subparsers.add_parser("track", help="Track faces on the video or webcam")
+    track_parser.add_argument("-v", "--video", type=str, default="0",
+                              help="Video path or camera id (default: 0)")
+    track_parser.add_argument("-o", "--output", type=str, default=None,
+                              help="Output video path (optional)")
+    track_parser.add_argument("-nd", "--no_display", action="store_false",
+                              dest="display", help="Do not display detection results")
 
     # Trackin faces on the video with recognizing command
     rec_parser = subparsers.add_parser("recognize", help="Detect, track and recognize faces")
+    rec_parser.add_argument("-v", "--video", type=str, default="0",
+                            help="Video path or camera id (default: 0)")
     rec_parser.add_argument("--descriptors", type=str,
                             default="data/train_data/descriptors", help="Path to descriptors dir")
     rec_parser.add_argument("-m", "--method", type=str, default="hog", help="Feature extraction method")
     rec_parser.add_argument("-th", "--threshold", type=float, default=0.6, help="KNN distance threshold")
+    rec_parser.add_argument("-o", "--output", type=str, default=None,
+                            help="Output video path (optional)")
+    rec_parser.add_argument("-nd", "--no_display", action="store_false",
+                            dest="display", help="Do not display detection results")
 
-    for p in (track_parser, rec_parser):
-        p.add_argument("-v", "--video", type=str, default="0",
-                                help="Video path or camera id (default: 0)")
+    # Trackin faces on the video with recognizing and quality metrics evaluation command
+    eval_parser = subparsers.add_parser("evaluate",
+                                        help="Detect, track, recognize faces and evaluate face recognition metrics")
+    eval_parser.add_argument("--dir", dest="video_dir", type=str, required=True,
+                             help="Directory with videos")
+    eval_parser.add_argument("-a", "--annotations", type=str, required=True,
+                             help="Path to annotations file")
+    eval_parser.add_argument("--descriptors", type=str,
+                             default="data/train_data/descriptors", help="Path to descriptors dir")
+    eval_parser.add_argument("-m", "--method", type=str, default="hog", help="Feature extraction method")
+    eval_parser.add_argument("-th", "--threshold", type=float, default=0.6, help="KNN distance threshold")
+    eval_parser.add_argument("--iou", type=float, default=0.6, help="IoU threshold")
+    eval_parser.add_argument("-o", "--output", type=str,
+                             default="reports/metrics.json", help="output json file")
+
+    # Common arguments for track_parser, rec_parser and eval_parser
+    for p in (track_parser, rec_parser, eval_parser):
         p.add_argument("-d", "--detector", type=str, choices=["haar", "lbp", "dlib"],
                                   default="haar", help="Detector type (default: haar)")
         p.add_argument("-c", "--cascade", type=str,
@@ -435,13 +523,9 @@ def main():
                                   default="kcf", help="Tracker type (default: kcf)")
         p.add_argument("-i", "--interval", type=int, default=10,
                                   help="Interval between frames for detection")
-        p.add_argument("-o", "--output", type=str, default=None,
-                                  help="Output video path (optional)")
-        p.add_argument("-nd", "--no_display", action="store_false",
-                                dest="display", help="Do not display detection results")
-        p.add_argument("--scale_factor", type=float, default=1.08, help="Scale factor for Haar/LBP")
-        p.add_argument("--min_neighbors", type=int, default=5, help="Min neighbors for Haar/LBP")
-        p.add_argument("--min_size", type=int, nargs=2, default=(40, 40), help="Min face size (w, h)")
+        p.add_argument("--scale_factor", type=float, default=1.05, help="Scale factor for Haar/LBP")
+        p.add_argument("--min_neighbors", type=int, default=7, help="Min neighbors for Haar/LBP")
+        p.add_argument("--min_size", type=int, nargs=2, default=(60, 60), help="Min face size (w, h)")
         p.add_argument("--upsample", type=int, default=1, help="Upsampling factor for Dlib")
         p.add_argument("--no_equalize", action="store_false",
                                 dest="display", help="Do not use equalize for Haar/LBP")
@@ -479,7 +563,7 @@ def main():
                 tracker_type=args.tracker,
                 detect_interval=args.interval,
                 output_path=args.output,
-                show=args.no_display
+                show=args.display
 
             )
         elif args.mode == "recognize":
@@ -493,7 +577,21 @@ def main():
                 method=args.method,
                 threshold=args.threshold,
                 output_path=args.output,
-                show=args.no_display
+                show=args.display
+            )
+        elif args.mode == "evaluate":
+            evaluate_command(
+                video_dir=args.video_dir,
+                annotations_path=args.annotations,
+                detector_type=args.detector,
+                cascade_path=args.cascade,
+                tracker_type=args.tracker,
+                detect_interval=args.interval,
+                descriptors_dir=args.descriptors,
+                method=args.method,
+                threshold=args.threshold,
+                iou_threshold=args.iou,
+                output_path=args.output,
             )
 
     except (ValueError, RuntimeError) as e:
