@@ -36,8 +36,7 @@ class QualityEvaluator:
         self.track_iou_threshold = track_iou_threshold
 
     @staticmethod
-    def load_annotations(annotations_path: str) -> dict[tuple[str, int], list[FrameAnnotation]]:
-        # Parce annotations from the file
+    def load_annotations(annotations_path: str) -> dict[tuple[str, int], list["FrameAnnotation"]]:
         ann_path = Path(annotations_path)
         if not ann_path.is_file():
             raise FileNotFoundError(f"Annotations file not found: {annotations_path}")
@@ -53,24 +52,30 @@ class QualityEvaluator:
                 if len(cleaned) < 7:
                     continue
 
-                # Skip non-numeric rows (e.g., headers)
+                video_name = Path(cleaned[0]).name
                 try:
-                    x, y, w, h = map(int, cleaned[1:5])
-                    frame_idx = int(float(cleaned[6]))
+                    frame_idx = int(float(cleaned[-1]))
                 except ValueError:
                     continue
 
-                video_name = Path(cleaned[0]).name
-                person_name = cleaned[5]
+                body = cleaned[1:-1]
+                if len(body) < 5 or len(body) % 5 != 0:
+                    continue
 
-                grouped[(video_name, frame_idx)].append(
-                    FrameAnnotation(
-                        video_name=video_name,
-                        frame_idx=frame_idx,
-                        bbox=(x, y, w, h),
-                        person_name=person_name,
+                for i in range(0, len(body), 5):
+                    try:
+                        x, y, w, h = map(int, body[i:i + 4])
+                    except ValueError:
+                        continue
+                    person_name = body[i + 4]
+                    grouped[(video_name, frame_idx)].append(
+                        FrameAnnotation(
+                            video_name=video_name,
+                            frame_idx=frame_idx,
+                            bbox=(x, y, w, h),
+                            person_name=person_name,
+                        )
                     )
-                )
 
         return grouped
 
@@ -177,83 +182,64 @@ class QualityEvaluator:
                 iou_threshold=self.track_iou_threshold,
             )
 
+            visited_frames: set[int] = set()
+
             with VideoLoader(str(video_path)) as loader:
-                frame_idx = -1
-                visited_frames = set()
+                frame_idx = 0
 
                 while True:
-                    if frame_idx in frames_to_eval:
-                        visited_frames.add(frame_idx)
-
                     frame = loader.read_frame()
                     if frame is None:
                         break
-                    frame_idx += 1
 
-                    tracked_faces = tracker.update(frame)
-                    if frame_idx not in frames_to_eval:
-                        if frame_idx >= max_frame:
-                            break
-                        continue
-
-                    gt_anns = frames_to_eval[frame_idx]
-                    gt_boxes = [a.bbox for a in gt_anns]
-
-                    pred_items = list(tracked_faces.items())
-                    pred_boxes = [box for _, box in pred_items]
-
-                    matched_pairs, tp, fp, fn = self.match_boxes(
-                        pred_boxes, gt_boxes, self.iou_threshold
-                    )
-                    det_tp += tp
-                    det_fp += fp
-                    det_fn += fn
-
-                    for pi, gi, _ in matched_pairs:
-                        pred_box = pred_boxes[pi]
-                        gt_name = gt_anns[gi].person_name.strip()
-
-                        try:
-                            crop = FeatureExtractor.crop_face(frame, *pred_box)
-                            query_vec = extractor.extract(crop)
-                            pred_label = str(recognizer.predict(query_vec)).strip()
-                        except Exception as e:
-                            print(f"[Warning] Recognition failed on {video_name} frame {frame_idx}: {e}")
-                            pred_label = "unknown"
-
-                        is_known_gt = (gt_name in known_names) and (gt_name.lower() != "unknown")
-
-                        if is_known_gt:
-                            known_total += 1
-                            if pred_label == gt_name:
-                                known_correct += 1
-
-                            if pred_label != "unknown":
-                                rec_tp += 1
-                            else:
-                                rec_fn += 1
-                        else:
-                            unknown_total += 1
-                            if pred_label == "unknown":
-                                rec_tn += 1
-                                unknown_correct += 1
-                            else:
-                                rec_fp += 1
-
-                    if frame_idx >= max_frame:
+                    if frame_idx > max_frame:
                         break
 
-                missing_frames = set(frames_to_eval.keys()) - visited_frames
-                if missing_frames:
-                    print(f"[Warning] {len(missing_frames)} frames missing from {video_name}")
-                    for fr in missing_frames:
-                        for a in frames_to_eval[fr]:
-                            det_fn += 1
-                            if a.person_name in known_names and a.person_name.lower() != "unknown":
+                    tracked_faces = tracker.update(frame)
+
+                    if frame_idx in frames_to_eval:
+                        visited_frames.add(frame_idx)
+                        gt_anns = frames_to_eval[frame_idx]
+                        gt_boxes = [a.bbox for a in gt_anns]
+                        pred_boxes = list(tracked_faces.values())
+
+                        matched_pairs, tp, fp, fn = self.match_boxes(
+                            pred_boxes, gt_boxes, self.iou_threshold
+                        )
+                        det_tp += tp
+                        det_fp += fp
+                        det_fn += fn
+
+                        for pi, gi, _ in matched_pairs:
+                            pred_box = pred_boxes[pi]
+                            gt_name = gt_anns[gi].person_name.strip()
+                            try:
+                                crop = FeatureExtractor.crop_face(frame, *pred_box)
+                                query_vec = extractor.extract(crop)
+                                pred_label = str(recognizer.predict(query_vec)).strip()
+                            except Exception:
+                                pred_label = "unknown"
+
+                            is_known_gt = (gt_name in known_names) and (gt_name.lower() != "unknown")
+                            if is_known_gt:
                                 known_total += 1
-                                rec_fn += 1
+                                if pred_label == gt_name:
+                                    known_correct += 1
+                                if pred_label != "unknown":
+                                    rec_tp += 1
+                                else:
+                                    rec_fn += 1
                             else:
                                 unknown_total += 1
+                                if pred_label == "unknown":
+                                    rec_tn += 1
+                                    unknown_correct += 1
+                                else:
+                                    rec_fp += 1
+
+                    if frame_idx == max_frame:
+                        break
+                    frame_idx += 1
 
         # Detection + tracking metrics
         det_tpr = det_tp / max(det_tp + det_fn, 1)

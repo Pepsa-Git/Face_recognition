@@ -120,11 +120,13 @@ class DetectionBasedTracker(BaseFaceTracker):
             return False
 
         aspect = w / float(h)
-        if not (0.55 <= aspect <= 1.6):
+        if not (0.65 <= aspect <= 1.45):
             return False
 
         frame_h, frame_w = frame_shape[:2]
-        if (w * h) < 0.002 * frame_w * frame_h:
+        if (w * h) < 0.006 * frame_w * frame_h:
+            return False
+        if min(w, h) < 80:
             return False
         return True
 

@@ -46,15 +46,14 @@ class FeatureExtractor:
             gray_img = face_img
 
         resized = cv2.resize(gray_img, (128, 128), interpolation=cv2.INTER_AREA)
+        resized = cv2.equalizeHist(resized)
 
         vec = self.hog.compute(resized).flatten().astype(np.float32)
         norm = np.linalg.norm(vec)
-
         return vec / max(norm, 1e-6)
 
     @staticmethod
-    def crop_face(img: np.ndarray, x: int, y: int, w: int, h: int, margin: float = 0.15) -> np.ndarray:
-        """Extract face from a photo by coordinates"""
+    def crop_face(img: np.ndarray, x: int, y: int, w: int, h: int, margin: float = 0.08) -> np.ndarray:
         img_h, img_w = img.shape[:2]
         mx = int(w * margin)
         my = int(h * margin)
@@ -65,7 +64,6 @@ class FeatureExtractor:
 
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"Incorrect coordinates: x={x}, y={y}, w={w}, h={h}")
-
         return img[y1:y2, x1:x2]
 
     @staticmethod
