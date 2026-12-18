@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 *.avi
 *.mp4
+*.rar
+*.pdf
 data/
 descriptors/
 reports/
