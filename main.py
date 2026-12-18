@@ -250,21 +250,21 @@ def track_command(
 
 def recognize_command(
     video_path: str,
-    detector_type: str = "haar",
+    detector_type: str = "dlib",
     cascade_path: str | None = None,
-    tracker_type: str = "kcf",
+    tracker_type: str = "mosse",
     detect_interval: int = 10,
     descriptors_dir: str = "data/train_data/descriptors",
     method: str = "hog",
-    threshold: float = 1.28,
+    threshold: float = 1.25,
     output_path: str | None = None,
     show: bool = True,
-    scale_factor: float = 1.10,
-    min_neighbors: int = 6,
-    min_size: tuple[int, int] = (50, 50),
+    scale_factor: float = 1.05,
+    min_neighbors: int = 8,
+    min_size: tuple[int, int] = (80, 80),
     upsample: int = 1,
     use_equalize: bool = False,
-    ratio_threshold: float = 0.94
+    ratio_threshold: float = 0.95
 ) -> None:
     """Detect, track and recognize faces from a video file."""
     detector = _build_detector(
@@ -370,21 +370,21 @@ def recognize_command(
 def evaluate_command(
     video_dir: str,
     annotations_path: str,
-    detector_type: str = "haar",
+    detector_type: str = "dlib",
     cascade_path: str | None = None,
-    tracker_type: str = "kcf",
+    tracker_type: str = "mosse",
     detect_interval: int = 10,
     descriptors_dir: str = "data/train_data/descriptors",
     method: str = "hog",
-    threshold: float = 1.28,
+    threshold: float = 1.25,
     iou_threshold: float = 0.5,
     output_path: str | None = None,
-    scale_factor: float = 1.10,
-    min_neighbors: int = 6,
-    min_size: tuple[int, int] = (50, 50),
+    scale_factor: float = 1.05,
+    min_neighbors: int = 8,
+    min_size: tuple[int, int] = (80, 80),
     upsample: int = 1,
     use_equalize: bool = False,
-    ratio_threshold: float = 0.94
+    ratio_threshold: float = 0.95
 ) -> None:
     """Evaluate a face recognition and tracking with the quality metrics calculation"""
     detector = _build_detector(
